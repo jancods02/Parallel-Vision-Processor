@@ -17,7 +17,6 @@ void fill_with_dummy_weights(std::vector<ssm_t>& arr) {
 }
 
 // --- Helper: Load PPM Image ---
-// Adapts a 3-channel RGB image into the input tensor (padding extra channels with 0)
 bool load_ppm(const char *filename, std::vector<ssm_t> &buffer, int target_H, int target_W, int target_C) {
     std::ifstream file(filename, std::ios::binary);
     if (!file) {
@@ -45,7 +44,7 @@ bool load_ppm(const char *filename, std::vector<ssm_t> &buffer, int target_H, in
         }
     }
 
-    // Map the 3-channel image into the target channel size (e.g., 32 or 3)
+    // Map the 3-channel image into the target channel size
     for (int t = 0; t < target_H * target_W; t++) {
         for (int c = 0; c < target_C; c++) {
             if (c < 3) {
@@ -60,7 +59,6 @@ bool load_ppm(const char *filename, std::vector<ssm_t> &buffer, int target_H, in
 }
 
 // --- Helper: Save Output Feature Map to PPM ---
-// Extracts the first 3 channels of the output tensor to visualize as RGB
 void save_ppm(const char *filename, const std::vector<ssm_t> &buffer, int out_H, int out_W, int out_C) {
     std::ofstream file(filename);
     file << "P3\n" << out_W << " " << out_H << "\n255\n";
@@ -85,20 +83,27 @@ void save_ppm(const char *filename, const std::vector<ssm_t> &buffer, int out_H,
 int main() {
     std::cout << "===========================================" << std::endl;
     std::cout << "[INFO] Starting PVM U-Net HLS Testbench..." << std::endl;
+    std::cout << "[INFO] Configuration: Enc5 (4x4) -> Dec2 (1x1)" << std::endl;
     std::cout << "===========================================" << std::endl;
 
     srand(time(NULL));
 
-    // 1. Define dimensions based on your active config
-    int H = config_enc5::H;         
-    int W = config_enc5::W;
-    int seq_len = config_enc5::seq_len; 
+    // 1. Define dimensions based on input (Enc5) and output (Dec2) configs
+    // Input Stage: Encoder 5 (H=4, W=4, c_in=32)
+    int H_in = config_enc5::H;         
+    int W_in = config_enc5::W;
     int c_in = config_enc5::c_in;       
-    int c_out = config_enc5::c_out;     
 
-    int image_size = seq_len * c_in;
-    int mask_size = seq_len * c_out;
-    int weights_size = (c_out * c_in) + c_out; 
+    // Output Stage: Decoder 2 (H=1, W=1, c_out=32)
+    int H_out = config_dec2::H;
+    int W_out = config_dec2::W;
+    int c_out = config_dec2::c_out;     
+
+    int image_size = H_in * W_in * c_in; 
+    int mask_size = H_out * W_out * c_out; 
+    
+    // Total Weights = Enc5 (64*32 + 64) + Dec2 (32*64 + 32) = 4192
+    int weights_size = 4192; 
 
     // 2. Allocate memory
     std::vector<ssm_t> image_in(image_size, (ssm_t)0);
@@ -106,8 +111,8 @@ int main() {
     std::vector<ssm_t> weights(weights_size, (ssm_t)0);
 
     // 3. Load Real Image & Generate Dummy Weights
-    // Make sure to put a small test image at this path, or update the path!
-    if (!load_ppm("C:/RP-FPGA/input.ppm", image_in, H, W, c_in)) {
+    // Target H/W/C must match the initial Encoder input
+    if (!load_ppm("E:/Parallel-Vision-Processor/output.ppm", image_in, H_in, W_in, c_in)) {
         std::cout << "[FAIL] Exiting due to missing input image." << std::endl;
         return 1;
     }
@@ -119,8 +124,8 @@ int main() {
     unet_pvm_top(image_in.data(), mask_out.data(), weights.data());
     std::cout << "[INFO] Hardware execution complete." << std::endl;
 
-    // 5. Save the output
-    save_ppm("output_feature_map.ppm", mask_out, H, W, c_out);
+    // 5. Save the output (1x1 pixel for Decoder 2)
+    save_ppm("output_feature_map.ppm", mask_out, H_out, W_out, c_out);
 
     // 6. Basic Sanity Check
     int zero_count = 0;

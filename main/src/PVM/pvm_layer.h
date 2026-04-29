@@ -21,7 +21,7 @@ void pvm_split_and_norm(
     // REMOVED PIPELINE HERE: Prevents forced unrolling of everything inside
     for (int t = 0; t < seq_len; t++) {
         
-        ssm_t x[128]; 
+        ssm_t x[64]; 
         // FIX: Completely partition to allow parallel operations without port conflicts
         #pragma HLS ARRAY_PARTITION variable=x complete
         
@@ -35,7 +35,7 @@ void pvm_split_and_norm(
 
         ssm_t var = 0;
         for (int c = 0; c < c_in; c++) {
-            #pragma HLS PIPELINE II=1
+            #pragma HLS PIPELINE II=4
             ssm_t diff = x[c] - mean;
             var += diff * diff;
         }
@@ -46,7 +46,7 @@ void pvm_split_and_norm(
 
         // Split into 4 PixelVec streams
         for (int chunk = 0; chunk < 4; chunk++) {
-            #pragma HLS PIPELINE II=1
+            #pragma HLS PIPELINE II=4
             PixelVec vec;
             for (int d = 0; d < 32; d++) {
                 #pragma HLS UNROLL
@@ -82,6 +82,7 @@ void pvm_merge_and_project(
     ssm_t local_proj_b[CONFIG_T::c_out];
     
     // FIX: Completely partition dimension 2 so the 64-channel inner loop can read all weights instantly
+   // Replace 'partition complete' with 'reshape'
     #pragma HLS ARRAY_PARTITION variable=local_proj_w complete dim=2
 
     for (int out_c = 0; out_c < c_out; out_c++) {
@@ -95,16 +96,16 @@ void pvm_merge_and_project(
     // REMOVED PIPELINE HERE: Prevents forced unrolling of the heavy matrix multiplication
     for (int t = 0; t < seq_len; t++) {
 
-        ssm_t merged[128];
+        ssm_t merged[64];
         // FIX: Completely partition
         #pragma HLS ARRAY_PARTITION variable=merged complete
 
         // Read 4 streams and apply skip scale
         for (int chunk = 0; chunk < 4; chunk++) {
-            #pragma HLS PIPELINE II=1
+            #pragma HLS PIPELINE II=4
             PixelVec vec = in_streams[chunk].read();
             for (int d = 0; d < 32; d++) {
-                #pragma HLS UNROLL
+                #pragma HLS UNROLL factor = 8
                 if (d < chunk_dim) {
                     int orig_idx = (chunk * chunk_dim) + d;
                     ssm_t orig_val = data_in[t * c_in + orig_idx];
@@ -116,14 +117,14 @@ void pvm_merge_and_project(
         // Second LayerNorm
         ssm_t mean = 0;
         for (int c = 0; c < c_in; c++) {
-            #pragma HLS PIPELINE II=1
+            #pragma HLS PIPELINE II=4
             mean += merged[c];
         }
         mean = mean * inv_c_in;
 
         ssm_t var = 0;
         for (int c = 0; c < c_in; c++) {
-            #pragma HLS PIPELINE II=1
+            #pragma HLS PIPELINE II=4
             ssm_t diff = merged[c] - mean;
             var += diff * diff;
         }
@@ -132,19 +133,19 @@ void pvm_merge_and_project(
         float temp_var = (float)(var + (ssm_t)1e-5);
         ssm_t rsqrt = (ssm_t)(1.0f / hls::sqrt(temp_var));
 
-        ssm_t norm_merged[128];
+        ssm_t norm_merged[64];
         // FIX: Completely partition so the projection loop below has access to all elements
         #pragma HLS ARRAY_PARTITION variable=norm_merged complete
         
         for (int c = 0; c < c_in; c++) {
-            #pragma HLS PIPELINE II=1
+            #pragma HLS PIPELINE II=4
             norm_merged[c] = (merged[c] - mean) * rsqrt;
         }
 
         // Linear Projection Output
         // The outer loop handles 1 output channel per clock cycle. The inner loop gets completely unrolled.
         for (int out_c = 0; out_c < c_out; out_c++) {
-            #pragma HLS PIPELINE II=1
+            #pragma HLS PIPELINE II=4
             ssm_t out_val = local_proj_b[out_c]; 
             for (int in_c = 0; in_c < c_in; in_c++) {
                 // Since local_proj_w and norm_merged are completely partitioned, 

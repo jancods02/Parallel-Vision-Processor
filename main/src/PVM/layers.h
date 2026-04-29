@@ -31,7 +31,7 @@ public:
             ssm_t sum_sq = 0;
             for(int d=0; d<32; d++) {
 // OPTIMIZATION: Throttle unroll
-#pragma HLS PIPELINE II=1
+#pragma HLS PIPELINE II=4
                 if(d < D) sum_sq += in_vec.data[d] * in_vec.data[d];
             }
            
@@ -40,7 +40,7 @@ public:
             ssm_t rsqrt = (ssm_t)(1.0f / hls::sqrt(temp_sum));
 
             for(int d=0; d<32; d++) {
-#pragma HLS PIPELINE II=1
+#pragma HLS PIPELINE II=4
                 if(d < D) out_vec.data[d] = in_vec.data[d] * rsqrt * weights[d];
                 else      out_vec.data[d] = 0;
             }
@@ -136,7 +136,7 @@ public:
             PixelVec y;
 
             for(int d=0; d<32; d++) {
-#pragma HLS PIPELINE II=1
+#pragma HLS PIPELINE II=4
                 if(d < D) {
                     ssm_t gate_act = silu_approx(g.data[d]);
                     ssm_t fused = s.data[d] * gate_act;
@@ -157,7 +157,7 @@ public:
         hls::stream<PixelVec> &to_residual
     ) {
         for(int t=0; t<L; t++) {
-#pragma HLS PIPELINE II=1
+#pragma HLS PIPELINE II=4
             PixelVec p = in_stream.read();
             to_norm.write(p);
             to_residual.write(p);

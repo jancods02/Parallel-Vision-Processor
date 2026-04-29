@@ -30,8 +30,8 @@ void VisionMambaBlock::run(
     hls::stream<PixelVec> s_ssm_out("s_ssm");
 
     // 2. Set Depths (Crucial for the residual path to prevent deadlock)
-    #pragma HLS STREAM variable=s_res depth=1024 
-    #pragma HLS STREAM variable=s_gate depth=1024
+    #pragma HLS STREAM variable=s_res depth=32 
+    #pragma HLS STREAM variable=s_gate depth=32
     #pragma HLS STREAM variable=s_main depth=16
     #pragma HLS STREAM variable=s_in_norm depth=16
     #pragma HLS STREAM variable=s_norm_out depth=16

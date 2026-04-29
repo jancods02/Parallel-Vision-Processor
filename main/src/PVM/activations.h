@@ -14,8 +14,7 @@ static ssm_t exp_lut_approx(ssm_t val) {
         0.0024, 0.0015, 0.0009, 0.0005,
         0.0000, 0.0000 
     };
-    #pragma HLS BIND_STORAGE variable=lut_values type=rom_1p impl=bram
-
+    #pragma HLS BIND_STORAGE variable=lut_values type=rom_1p impl=lutram
     if (val < 0) return 1.0;
     if (val > 8) return 0.0;
 
